@@ -20,8 +20,6 @@ import pandas as pd
 file_paths = [
     "messages/message_1.json",
     "messages/message_2.json",
-    "messages/message_3.json",
-    "messages/message_4.json",
     ]
 
 
