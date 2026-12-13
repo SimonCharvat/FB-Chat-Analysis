@@ -171,6 +171,11 @@ for col_name in media_column_mapping.keys():
 # Drop unused columns
 messages_df = messages_df.drop(columns=["is_geoblocked_for_viewer", "is_unsent_image_by_messenger_kid_parent"])
 
+# Add any expected columns missing from the source data (e.g. call_duration)
+for col_name in final_column_order:
+    if col_name not in messages_df.columns:
+        messages_df[col_name] = pd.NA
+
 # Reorder columns
 messages_df = messages_df[final_column_order]
 
