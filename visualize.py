@@ -18,9 +18,13 @@ import matplotlib.dates as mdates
 media_column_list = ['Photos', 'Videos', 'GIFs', 'Audio', 'FB posts', 'Files', 'Stickers']
 
 def draw_group_rename_timeline(df: pd.DataFrame, output_path="outputs/group_rename_timeline.png"):
+    if df.empty:
+        print("No group chat renames found, skipping timeline plot.")
+        return
+
     df_sorted = df.sort_values("datetime", ascending=False).reset_index(drop=True)
 
-    fig, ax = plt.subplots(figsize=(8, len(df_sorted) * 0.8))
+    fig, ax = plt.subplots(figsize=(8, max(len(df_sorted), 1) * 0.8))
     ax.set_ylim(-1, len(df_sorted))
     ax.set_xlim(0, 1)
     ax.axis("off")
@@ -734,6 +738,44 @@ def plot_unsent_messages_per_user(messages_df, output_path="outputs/unsent_messa
 
     # Add counts on top of bars
     for i, count in enumerate(unsent_counts):
+        ax.text(i, count + 0.5, str(count), ha='center', va='bottom', fontsize=10)
+
+    plt.tight_layout()
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    plt.close()
+
+
+
+def plot_message_edits_per_user(messages_df, output_path="outputs/message_edits_per_user.png"):
+    """
+    Plots and saves a vertical bar chart of the count of edited messages per user.
+
+    Facebook marks edited messages by appending the literal suffix "(edited)" to 'content'.
+    """
+    if 'sender_name' not in messages_df.columns or 'content' not in messages_df.columns:
+        raise ValueError("messages_df must contain 'sender_name' and 'content' columns.")
+
+    edited_mask = messages_df['content'].str.endswith('(edited)', na=False)
+    edit_counts = messages_df[edited_mask].groupby('sender_name').size()
+
+    if edit_counts.empty:
+        print("No edited messages found.")
+        return
+
+    # Sort by count descending
+    edit_counts = edit_counts.sort_values(ascending=False)
+
+    plt.figure(figsize=(12, 7))
+    ax = edit_counts.plot(kind='bar', color='tab:orange')
+
+    plt.title("Number of Edited Messages per User", fontsize=14, weight='bold')
+    plt.xlabel("User")
+    plt.ylabel("Edited Messages Count")
+    plt.xticks(rotation=45, ha='right')
+
+    # Add counts on top of bars
+    for i, count in enumerate(edit_counts):
         ax.text(i, count + 0.5, str(count), ha='center', va='bottom', fontsize=10)
 
     plt.tight_layout()
