@@ -33,29 +33,49 @@ def assign_colors(df: pd.DataFrame):
 app = Flask(__name__)
 
 
-# Load dataframe here
-df = utils.load_messages_csv("messages.csv")
+# Available group chats, discovered from the messages/ folder structure
+CHAT_NAMES = utils.get_chat_folders()
+DEFAULT_CHAT_NAME = CHAT_NAMES[0]
 
-# Filter out unsent messages
-df = df[df["is_unsent"] != True]
+# Cache of already-loaded chats, keyed by chat_name, so switching back is cheap
+_chat_data_cache = {}
 
-# Fill content with media where content is NA
-df['content'] = df['content'].fillna(df['media'])
 
-# Fill remaining NAs with empty string
-df['content'] = df['content'].fillna("")
-df['reactions'] = df['reactions'].fillna("")
+def get_chat_data(chat_name: str):
+    """Loads (or returns cached) DataFrame and color map for a single group chat."""
+    if chat_name not in _chat_data_cache:
+        chat_df = utils.load_messages_csv(os.path.join("messages", chat_name, "messages.csv"))
 
-# Make sure df is sorted by datetime ascending
-df = df.sort_values("datetime").reset_index(drop=True)
+        # Filter out unsent messages
+        chat_df = chat_df[chat_df["is_unsent"] != True]
 
-color_map = assign_colors(df)
+        # Fill content with media where content is NA
+        chat_df['content'] = chat_df['content'].fillna(chat_df['media'])
+
+        # Fill remaining NAs with empty string
+        chat_df['content'] = chat_df['content'].fillna("")
+        chat_df['reactions'] = chat_df['reactions'].fillna("")
+
+        # Make sure chat_df is sorted by datetime ascending
+        chat_df = chat_df.sort_values("datetime").reset_index(drop=True)
+
+        _chat_data_cache[chat_name] = (chat_df, assign_colors(chat_df))
+
+    return _chat_data_cache[chat_name]
+
 
 PAGE_SIZE = 30
 
 
 @app.route("/")
 def index():
+    # Selected group chat; switching chats forgets any previous chat's data
+    chat_name = request.args.get("chat", default=DEFAULT_CHAT_NAME, type=str)
+    if chat_name not in CHAT_NAMES:
+        chat_name = DEFAULT_CHAT_NAME
+
+    df, color_map = get_chat_data(chat_name)
+
     # Pagination
     page = request.args.get("page", default=1, type=int)
     q = request.args.get("q", default="", type=str).strip()
@@ -112,7 +132,9 @@ def index():
         total=total,
         jump_index=jump_index,
         gaps=gaps,
-        color_map=color_map
+        color_map=color_map,
+        chat_names=CHAT_NAMES,
+        chat_name=chat_name
     )
 
 if __name__ == "__main__":

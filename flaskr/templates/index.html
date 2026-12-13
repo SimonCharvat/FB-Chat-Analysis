@@ -103,11 +103,23 @@
 <h2>Facebook Group Chat Viewer</h2>
 
 <form method="get" action="{{ url_for('index') }}">
+    Group chat:
+    <select name="chat" onchange="this.form.submit()">
+        {% for name in chat_names %}
+            <option value="{{ name }}" {% if name == chat_name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+    </select>
+    <noscript><button type="submit">Switch</button></noscript>
+</form>
+
+<form method="get" action="{{ url_for('index') }}">
+    <input type="hidden" name="chat" value="{{ chat_name }}">
     Jump to date/time: <input type="datetime-local" name="jump_to" value="{{ jump_to|default('') }}">
     <button type="submit">Go</button>
 </form>
 
 <form method="get" action="{{ url_for('index') }}">
+    <input type="hidden" name="chat" value="{{ chat_name }}">
     Search (sender or content): <input type="text" name="q" value="{{ q|default('') }}">
     <button type="submit">Search</button>
 </form>
@@ -130,7 +142,7 @@
                 <div class="message-text">
                     {{ row.content | replace('\n', ' ') | replace('\r', '') | trim }}
                     {% if q %}
-                        <div><a href="{{ url_for('index', jump_to=row.datetime.isoformat()) }}">Jump to context</a></div>
+                        <div><a href="{{ url_for('index', chat=chat_name, jump_to=row.datetime.isoformat()) }}">Jump to context</a></div>
                     {% endif %}
                 </div>
                 {% if row.reactions %}
@@ -145,10 +157,10 @@
 
 <div class="pagination">
     {% if page > 1 %}
-        <a href="{{ url_for('index', page=page-1, q=q) }}">⬅ Prev</a>
+        <a href="{{ url_for('index', chat=chat_name, page=page-1, q=q) }}">⬅ Prev</a>
     {% endif %}
     {% if end < total %}
-        <a href="{{ url_for('index', page=page+1, q=q) }}">Next ➡</a>
+        <a href="{{ url_for('index', chat=chat_name, page=page+1, q=q) }}">Next ➡</a>
     {% endif %}
 </div>
 

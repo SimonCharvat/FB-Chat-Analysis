@@ -18,10 +18,11 @@ import utils
 
 
 
-file_paths = utils.get_json_file_paths()
+chat_names = utils.get_chat_folders()
 
 
 final_column_order = [
+    'chat_name',         # which group chat the message belongs to
     'sender_name',       # who sent the message
     'timestamp_ms',      # original timestamp
     'datetime',          # human-readable timestamp
@@ -107,80 +108,89 @@ def reactions_to_string(reactions):
     return pd.NA
 
 
-# List of dataframes with the data
-file_dataframes = []
+def process_chat_messages(file_paths: list, chat_name: str) -> pd.DataFrame:
+    """
+    Loads and processes all message JSON files belonging to a single group chat
+    into a fully cleaned and ordered DataFrame.
+    """
 
-for file_path in file_paths:
+    # List of dataframes with the data
+    file_dataframes = []
 
-    def analyse_message(message):
-        response = []
-        
-        try:
-            sender = message["sender_name"]
-            text = message["content"]
-            timestamp = message["timestamp_ms"]
-        except:
-            return False
-        
-        date = datetime.datetime.fromtimestamp(timestamp/1000)
-        response.append(date)
-        response.append(timestamp)
-        response.append(sender)
-        response.append(text)
-        
-        return response
-    
-    # Load messages from file as a dictionary
-    message_file = load_messages_file(file_path)
-    
-    # Convert it to a dataframe and append
-    file_dataframes.append(pd.DataFrame(message_file))
+    for file_path in file_paths:
+        # Load messages from file as a dictionary
+        message_file = load_messages_file(file_path)
+
+        # Convert it to a dataframe and append
+        file_dataframes.append(pd.DataFrame(message_file))
+
+    # Merge all dataframes
+    messages_df = pd.concat(file_dataframes, ignore_index=True)
+
+    # Tag every message with the group chat it belongs to
+    messages_df["chat_name"] = chat_name
+
+    # Add length of message text
+    messages_df["content_len"] = messages_df.apply(lambda row: len(row["content"]) if isinstance(row["content"], str) else pd.NA, axis=1)
+
+    # Create summarization column for media
+    messages_df["media"] = messages_df.apply(summarize_all_media, axis=1)
+
+    # Convert is_unsent to boolean
+    messages_df['is_unsent'] = messages_df['is_unsent'].astype('boolean').fillna(False)
+
+    # Parse timestamp
+    messages_df["datetime"] = pd.to_datetime(messages_df["timestamp_ms"], unit='ms')
+    messages_df["date"] = messages_df["datetime"].dt.date
+    messages_df["time"] = messages_df["datetime"].dt.round('1s').dt.time
+    messages_df["day_of_week"] = messages_df["datetime"].dt.day_name()
+
+    # Convert reactions dictionary to a simple string
+    messages_df['reactions_len'] = messages_df['reactions'].apply(get_list_count)
+    messages_df['reactions'] = messages_df['reactions'].apply(reactions_to_string)
+
+    # Convert the media columns to pure count
+    for col_name in media_column_mapping.keys():
+        messages_df[col_name] = messages_df[col_name].apply(get_list_count)
+
+    # Drop unused columns
+    messages_df = messages_df.drop(columns=["is_geoblocked_for_viewer", "is_unsent_image_by_messenger_kid_parent"])
+
+    # Add any expected columns missing from the source data (e.g. call_duration)
+    for col_name in final_column_order:
+        if col_name not in messages_df.columns:
+            messages_df[col_name] = pd.NA
+
+    # Reorder columns
+    messages_df = messages_df[final_column_order]
+
+    # Rename columns
+    messages_df = messages_df.rename(columns=media_column_mapping)
+
+    # Sort by timestamp chronologically
+    messages_df = messages_df.sort_values(by='timestamp_ms', ascending=True).reset_index(drop=True)
+
+    return messages_df
 
 
-# Merge al dataframes
-messages_df = pd.concat(file_dataframes, ignore_index=True)
+# Process each group chat folder independently and save its own CSV
+chat_dataframes = []
 
-# Add length of message text
-messages_df["content_len"] = messages_df.apply(lambda row: len(row["content"]) if isinstance(row["content"], str) else pd.NA, axis=1)
+for chat_name in chat_names:
+    chat_folder = os.path.join("messages", chat_name)
+    file_paths = utils.get_json_file_paths(chat_folder)
 
-# Create summarization column for media
-messages_df["media"] = messages_df.apply(summarize_all_media, axis=1)
+    chat_df = process_chat_messages(file_paths, chat_name)
+    chat_dataframes.append(chat_df)
 
-# Convert is_unsent to boolean
-messages_df['is_unsent'] = messages_df['is_unsent'].astype('boolean').fillna(False)
+    chat_csv_path = os.path.join(chat_folder, "messages.csv")
+    chat_df.to_csv(chat_csv_path, index=False, sep=";", decimal=".", quoting=csv.QUOTE_ALL)
 
-# Parse timestamp
-messages_df["datetime"] = pd.to_datetime(messages_df["timestamp_ms"], unit='ms')
-messages_df["date"] = messages_df["datetime"].dt.date
-messages_df["time"] = messages_df["datetime"].dt.round('1s').dt.time
-messages_df["day_of_week"] = messages_df["datetime"].dt.day_name()
+    print(f"[{chat_name}] Saved {len(chat_df)} messages to {chat_csv_path}")
 
-# Convert reactions dictionary to a simple string
-messages_df['reactions_len'] = messages_df['reactions'].apply(get_list_count)
-messages_df['reactions'] = messages_df['reactions'].apply(reactions_to_string)
-
-# Convert the media columns to pure count
-for col_name in media_column_mapping.keys():
-    messages_df[col_name] = messages_df[col_name].apply(get_list_count)
-
-# Drop unused columns
-messages_df = messages_df.drop(columns=["is_geoblocked_for_viewer", "is_unsent_image_by_messenger_kid_parent"])
-
-# Add any expected columns missing from the source data (e.g. call_duration)
-for col_name in final_column_order:
-    if col_name not in messages_df.columns:
-        messages_df[col_name] = pd.NA
-
-# Reorder columns
-messages_df = messages_df[final_column_order]
-
-# Rename columns
-messages_df = messages_df.rename(columns=media_column_mapping)
-
-# Sort by timestamp chronologically
+# Also save a combined CSV with all chats (used e.g. by the flaskr viewer)
+messages_df = pd.concat(chat_dataframes, ignore_index=True)
 messages_df = messages_df.sort_values(by='timestamp_ms', ascending=True).reset_index(drop=True)
-
-# Save to CSV
 messages_df.to_csv("messages.csv", index=False, sep=";", decimal=".", quoting=csv.QUOTE_ALL)
 
 print(messages_df)

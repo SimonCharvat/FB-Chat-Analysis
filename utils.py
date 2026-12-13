@@ -10,6 +10,30 @@ import pandas as pd
 import numpy as np
 
 
+def get_chat_folders(base_folder="messages"):
+    """
+    Returns a sorted list of chat folder names (one per group chat) found
+    directly under base_folder.
+
+    Raises:
+        FileNotFoundError: If the base folder doesn't exist or contains no subfolders.
+    """
+    if not os.path.isdir(base_folder):
+        raise FileNotFoundError(f"Folder '{base_folder}' does not exist.")
+
+    folder_names = sorted(
+        name for name in os.listdir(base_folder)
+        if os.path.isdir(os.path.join(base_folder, name))
+    )
+
+    if not folder_names:
+        raise FileNotFoundError(f"No chat folders found in '{base_folder}'.")
+
+    print(f"Detected {len(folder_names)} chat folder(s): {', '.join(folder_names)}")
+
+    return folder_names
+
+
 def get_json_file_paths(folder_path="messages"):
     """
     Returns a sorted list of .json file paths from the given folder.
@@ -50,7 +74,10 @@ def load_messages_csv(filepath: str) -> pd.DataFrame:
     df["time"] = pd.to_datetime(df["time"], format="%H:%M:%S").dt.time
 
     # Explicitly cast string columns to object/string type
-    for col in ["sender_name", "content", "reactions", "media"]:
+    str_cols = ["sender_name", "content", "reactions", "media"]
+    if "chat_name" in df.columns:
+        str_cols.append("chat_name")
+    for col in str_cols:
         df[col] = df[col].astype(str)
 
     # Cast bool column
